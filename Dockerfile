@@ -7,7 +7,8 @@ COPY package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund \
  && npx playwright install --with-deps --no-shell chromium \
  && rm -rf /var/lib/apt/lists/*
-COPY src ./src
+# Readable by the node user whatever the checkout's file modes are.
+COPY --chmod=755 src ./src
 ENV MCP_TRANSPORT=http HOST=0.0.0.0 PORT=3000 PAY_PORT=8080 DATA_DIR=/data
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
