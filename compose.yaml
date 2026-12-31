@@ -1,0 +1,25 @@
+# Standalone: MCP on http://localhost:3000/mcp, the pages on http://localhost:8080/login.
+# /login, /pay and /vouchers have NO login of their own: keep port 8080 on 127.0.0.1, or put it behind an access proxy
+# that admits only you. Behind Traefik: compose.traefik.yaml.
+# Settings come from .env (see .env.example): MCP_AUTH_TOKEN is required.
+services:
+  il-clubs-mcp:
+    image: ghcr.io/enudler/il-clubs-mcp:latest
+    build: .   # used when the image can't be pulled
+    container_name: il-clubs-mcp
+    restart: unless-stopped
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    env_file: .env
+    environment:
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?set MCP_AUTH_TOKEN (16+ characters) in .env}
+      CLUBS_PAY_URL: ${CLUBS_PAY_URL:-http://localhost:8080}
+      CLUBS_ALLOW_PAY: ${CLUBS_ALLOW_PAY:-0}
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - clubs-data:/data
+volumes:
+  clubs-data:

@@ -1,0 +1,34 @@
+# Behind Traefik: docker compose -f compose.traefik.yaml up -d, or set COMPOSE_FILE=compose.traefik.yaml in .env. A complete file, not an override of compose.yaml.
+# MCP over HTTP on the private Docker network only; put an authenticating MCP gateway in front of it.
+# The login, pay and vouchers pages (port 8080; /vouchers shows saved gift card codes) are routed by Traefik on their own host name. They have no login of their own:
+# they MUST sit behind an access proxy that admits only you.
+# Settings come from .env (see .env.example): MCP_AUTH_TOKEN and CLUBS_PAY_DOMAIN are required. Club logins are typed on /login.
+services:
+  il-clubs-mcp:
+    image: ghcr.io/enudler/il-clubs-mcp:latest
+    build: .
+    container_name: il-clubs-mcp
+    restart: unless-stopped
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    env_file: .env
+    environment:
+      CLUBS_PAY_URL: https://${CLUBS_PAY_DOMAIN:?set the pay page host name}
+      CLUBS_ALLOW_PAY: ${CLUBS_ALLOW_PAY:-0}
+    volumes:
+      - clubs-data:/data
+    networks:
+      - proxy-network
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.clubs-pay.rule=Host(`${CLUBS_PAY_DOMAIN}`) && (PathPrefix(`/pay/`) || Path(`/login`) || Path(`/vouchers`))
+      # web only: for a tunnel that ends TLS and checks access before Traefik.
+      - traefik.http.routers.clubs-pay.entrypoints=web
+      - traefik.http.services.clubs-pay.loadbalancer.server.port=8080
+      - traefik.docker.network=proxy-network
+volumes:
+  clubs-data:
+networks:
+  proxy-network:
+    external: true

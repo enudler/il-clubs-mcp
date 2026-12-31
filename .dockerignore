@@ -1,0 +1,7 @@
+.env
+.git
+data
+**/own-vouchers*.json
+node_modules
+test
+AGENTS.md

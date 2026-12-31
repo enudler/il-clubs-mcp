@@ -1,0 +1,101 @@
+{
+ "statusCode": 200,
+ "status": 1,
+ "data": {
+  "benefits": {
+   "records": [
+    {
+     "id": 55369,
+     "type": "800",
+     "benefitGroup": 3,
+     "title": "כרטיס זוגי לסרט בסינמה סיטי",
+     "item_brand": "סינמה סיטי",
+     "small_text": "",
+     "free_text": "למימוש בכל ימי השבוע כולל שישי שבת ומועדי ישראל",
+     "cashback_description": "",
+     "value": "48",
+     "display_type": "price_before_and_after",
+     "price_before_discount": 99.8,
+     "price_after_discount": 52,
+     "display_price_members_only": false,
+     "active": true,
+     "is_expired": false
+    },
+    {
+     "id": 55234,
+     "type": "800",
+     "benefitGroup": null,
+     "title": "כרטיס זוגי לסרט בסינמה סיטי",
+     "item_brand": "סינמה סיטי",
+     "small_text": "",
+     "free_text": "למימוש בכל ימי השבוע כולל שישי שבת ומועדי ישראל",
+     "cashback_description": "",
+     "value": "null",
+     "display_type": "price_before_and_after",
+     "price_before_discount": 99.8,
+     "price_after_discount": 80,
+     "display_price_members_only": false,
+     "active": true,
+     "is_expired": false
+    },
+    {
+     "id": 61615,
+     "type": "1300",
+     "benefitGroup": 3,
+     "title": "תו קניה 250 ₪ - שופרסל",
+     "item_brand": "שופרסל",
+     "small_text": "כולל כפל מבצעים",
+     "free_text": null,
+     "cashback_description": "",
+     "value": "10% הנחה",
+     "display_type": "price_and_text",
+     "price_before_discount": null,
+     "price_after_discount": null,
+     "display_price_members_only": false,
+     "active": true,
+     "is_expired": false
+    },
+    {
+     "id": 61620,
+     "type": "1300",
+     "benefitGroup": null,
+     "title": "תו קניה 250 ₪ - שופרסל",
+     "item_brand": "שופרסל",
+     "small_text": "כולל כפל מבצעים",
+     "free_text": null,
+     "cashback_description": "",
+     "value": "6.5% הנחה",
+     "display_type": "price_and_text",
+     "price_before_discount": null,
+     "price_after_discount": null,
+     "display_price_members_only": false,
+     "active": true,
+     "is_expired": false
+    },
+    {
+     "id": 57152,
+     "type": "800",
+     "benefitGroup": null,
+     "title": "כרטיס כניסה יחיד לחמת גדר ",
+     "item_brand": "חמת גדר ",
+     "small_text": "למימוש בימי שני עד רביעי",
+     "free_text": null,
+     "cashback_description": "",
+     "value": "null",
+     "display_type": "price_before_and_after",
+     "price_before_discount": 127,
+     "price_after_discount": 94,
+     "display_price_members_only": false,
+     "active": true,
+     "is_expired": false
+    }
+   ],
+   "metadata": {
+    "currentPage": 1,
+    "totalPages": 1,
+    "hasMoreResults": false,
+    "isRecommendation": false
+   }
+  }
+ }
+}

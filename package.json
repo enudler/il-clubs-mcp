@@ -1,0 +1,40 @@
+{
+  "name": "il-clubs-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that finds the cheapest way to buy something through Israeli consumer clubs and coupon sites",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enudler/il-clubs-mcp.git"
+  },
+  "homepage": "https://github.com/enudler/il-clubs-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/enudler/il-clubs-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "israel",
+    "coupons",
+    "vouchers",
+    "gift-cards",
+    "consumer-clubs"
+  ],
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "il-clubs-mcp": "src/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "playwright": "^1.66.1",
+    "zod": "^4.6.7"
+  }
+}
