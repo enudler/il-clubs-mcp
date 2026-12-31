@@ -200,7 +200,7 @@ test("HTTP errors after the token check do not echo the token or the body", asyn
     await noLeak(big, logs, [TOKEN, marker]);
   }
 
-  // fetch would tidy the path, so it is sent raw: "//" is no URL, which the handler doesn't expect.
+  // fetch would tidy the path, so it is sent raw: "//" is no URL, and must not throw.
   const failed = await new Promise((resolve, reject) => {
     const req = http.request({ host: "127.0.0.1", port, path: "//", headers: mcpHeaders }, (res) => {
       let body = "";
@@ -210,8 +210,9 @@ test("HTTP errors after the token check do not echo the token or the body", asyn
     req.on("error", reject);
     req.end();
   });
-  assert.equal(failed.status, 500);
-  assert.equal(await noLeak(failed, logs, [TOKEN]), "error");
+  assert.equal(failed.status, 404);
+  assert.equal(await noLeak(failed, logs, [TOKEN]), "");
+  assert.deepEqual(logs(), []);
 });
 
 test("a payment that fails without a refusal shows and logs nothing of the typed code", async (t) => {

@@ -5,12 +5,13 @@ import path from "node:path";
 import { inSections } from "../deals.js";
 import { faceValue, israelDate, relevance, shekels } from "../rank.js";
 import { openPage } from "../browser.js";
+import { plain } from "./pais.js";
 import { badAnswer, refused, smsLogin } from "./smsLogin.js";
+import { cookieHeader, dataFile, keepCookies, maskDigits, UA, writePrivate } from "../util.js";
 
 const SESSION_MS = 15 * 60 * 1000;
 const DETAILED_RESULTS = 5;
 const SEARCH_TOP = 20;
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 const LOGIN_COOL_OFF_MS = 60 * 60 * 1000;
 const HISTORY_MS = 10 * 60 * 1000;
@@ -26,7 +27,6 @@ const REASONS = {
   חסום: "הקוד המהיר נחסם אחרי ניסיונות שגויים. לא שולם; צריך להגדיר קוד חדש באתר.",
 };
 
-const plain = (html) => String(html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 // The club writes a missing date as 0001-01-01 or 1900-01-01, and dates physical goods 2030-01-01.
 const day = (date) => (date && !/^(0001|1900|2030-01-01)/.test(String(date)) ? String(date).slice(0, 10) : undefined);
@@ -105,8 +105,8 @@ export function club({ id, name, site: SITE, api: API, organizationId: ORGANIZAT
   let creds;
   let purchases = null;
 
-  const credsFile = () => path.join(process.env.DATA_DIR || "data", `${id}.json`);
-  const pictureFile = () => path.join(process.env.DATA_DIR || "data", `${id}-login.png`);
+  const credsFile = () => dataFile(`${id}.json`);
+  const pictureFile = () => dataFile(`${id}-login.png`);
 
   /** Deletes a file if it can; a failure is logged and breaks nothing. */
   function discard(file) {
@@ -155,7 +155,7 @@ export function club({ id, name, site: SITE, api: API, organizationId: ORGANIZAT
 
   const configured = () => Boolean(savedCreds());
 
-  async function call(method, apiPath, body, { timeoutMs = 30_000, native = false, retry = apiPath !== "/users/authenticate" } = {}) {
+  async function call(method, apiPath, body, { timeoutMs = 30_000, native = false, retry = apiPath !== "/users/authenticate", charge = false } = {}) {
     const loginsBefore = logins;
     const res = await fetch(`${API}${apiPath}`, {
       method,
@@ -167,17 +167,13 @@ export function club({ id, name, site: SITE, api: API, organizationId: ORGANIZAT
         Origin: SITE,
         Referer: `${SITE}/`,
         ...(body ? { "Content-Type": "application/json" } : {}),
-        Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; "),
+        Cookie: cookieHeader(cookies),
       },
       body: body ? JSON.stringify(body) : undefined,
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
-    for (const c of res.headers.getSetCookie()) {
-      const pair = c.split(";")[0];
-      const eq = pair.indexOf("=");
-      if (eq > 0) cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1));
-    }
+    keepCookies(cookies, res);
     // The club can end a session early (a sign-in elsewhere): the key signs in again, once for all the calls that hit it.
     if (res.status === 401 && retry) {
       await res.body?.cancel();
@@ -192,19 +188,21 @@ export function club({ id, name, site: SITE, api: API, organizationId: ORGANIZAT
     } catch {
       throw badAnswer(name, res.status, text);
     }
+    // For a charge only a clear yes counts as paid and only a clear no as not paid; anything else is unknown.
+    if (charge && (res.status >= 500 || (json?.status !== false && !(res.ok && json?.status === true)))) {
+      throw new Error(`${name}: no clear answer to the payment (HTTP ${res.status})`);
+    }
     return dataOf(json);
   }
 
 
   function dataOf(json) {
-    if (json?.status === false) throw refused(`${name}: ${REASONS[json.errorDescription] ?? json.errorDescription ?? json.errorTitle ?? "request refused"}`);
+    if (json?.status === false) throw refused(`${name}: ${REASONS[json.errorDescription] ?? maskDigits(json.errorDescription ?? json.errorTitle ?? "request refused")}`);
     return json?.data;
   }
 
   function save(details) {
-    fs.mkdirSync(path.dirname(credsFile()), { recursive: true });
-    fs.writeFileSync(credsFile(), JSON.stringify(details), { mode: 0o600 });
-    fs.chmodSync(credsFile(), 0o600);
+    writePrivate(credsFile(), JSON.stringify(details));
     creds = details;
   }
 
@@ -338,7 +336,7 @@ export function club({ id, name, site: SITE, api: API, organizationId: ORGANIZAT
     if (await page.locator('iframe[src*="recaptcha/api2/bframe"]').first().isVisible().catch(() => false)) return "הבדיקה של גוגל ביקשה פאזל.";
     const texts = await page.locator('[class*="error"]:visible, [role="dialog"]:visible, [class*="modal"]:visible, [class*="alert"]:visible').allInnerTexts().catch(() => []);
     const shown = [...new Set(texts.map((t) => t.trim()).filter(Boolean))].join(" · ");
-    return shown ? `האתר כתב: ${shown}` : "האתר לא הראה שגיאה.";
+    return shown ? `האתר כתב: ${maskDigits(shown)}` : "האתר לא הראה שגיאה.";
   }
 
   const loginFields = [{ name: "id", label: "תעודת זהות", type: "text", autocomplete: "username", inputmode: "numeric", pattern: "\\d{5,9}" }];
@@ -608,7 +606,7 @@ export function club({ id, name, site: SITE, api: API, organizationId: ORGANIZAT
         eventsGuid: "",
       },
       // A payment is never sent twice.
-      { timeoutMs: 90_000, retry: false },
+      { timeoutMs: 90_000, retry: false, charge: true },
     );
     purchases = null;
     return { note: result?.orderConfirmation ? `אישור הזמנה: ${result.orderConfirmation}. השוברים יופיעו ב"השוברים שלי".` : 'השוברים יופיעו ב"השוברים שלי".' };

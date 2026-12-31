@@ -2,12 +2,12 @@
 import { inSections } from "../deals.js";
 import { faceValue } from "../rank.js";
 import { plain } from "./pais.js";
+import { UA } from "../util.js";
 
 export const id = "leumi";
 export const name = "לאומי בונוס";
 
 const SITE = "https://bonus.leumi.co.il";
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 const MAX_PAGES = 3;
 const BONUS_CONDITION = "במסגרת הבונוס החודשי של כרטיס לאומי";
 let jar = null;

@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cents, israelDate } from "./rank.js";
+import { dataFile, writePrivate } from "./util.js";
 
 export const SOURCE = "נוסף ידנית";
 const VERSION = 1;
@@ -13,7 +14,7 @@ const VERSION = 1;
 export const MAX_ILS = 1_000_000;
 const MASK_FROM = 6;
 const LONG_DIGITS = /\d(?:[ -]?\d){11,}/;
-const file = () => path.resolve(process.env.DATA_DIR || "data", "own-vouchers.json");
+const file = () => path.resolve(dataFile("own-vouchers.json"));
 
 const object = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const optional = (v, is) => v === undefined || is(v);
@@ -57,25 +58,7 @@ function write(vouchers) {
   const text = JSON.stringify({ version: VERSION, vouchers }, null, 1);
   // Checked as it will be read back: JSON turns a number it can't hold into null.
   if (!parse(text)) throw new Error("This would save a voucher that can't be read back, so nothing was changed.");
-  const target = file();
-  const tmp = `${target}.tmp`;
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  // A leftover from a crash keeps its old mode, so it is removed, not reused.
-  fs.rmSync(tmp, { force: true });
-  try {
-    const fd = fs.openSync(tmp, "wx", 0o600);
-    try {
-      fs.fchmodSync(fd, 0o600);
-      fs.writeFileSync(fd, text);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(tmp, target);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writePrivate(file(), text);
 }
 
 const codeSaved = (v) => Boolean(v.secret?.code || v.secret?.cvv);

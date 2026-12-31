@@ -1,10 +1,10 @@
 import fs from "node:fs";
-import path from "node:path";
 import { daysAgo, israelDate, saving } from "./rank.js";
+import { dataFile, writePrivate } from "./util.js";
 
 const FRESH_MS = 24 * 3_600_000;
 const FORGET_DAYS = 30;
-const file = () => path.join(process.env.DATA_DIR || "data", "deals-seen.json");
+const file = () => dataFile("deals-seen.json");
 const listed = new Map();
 
 /** One deal per offer_id, from [section, offers] lists, with every section that lists it. */
@@ -43,8 +43,7 @@ export async function dealsOf(source, { fresh = false } = {}) {
   const seen = Object.fromEntries(Object.entries(before ?? {}).filter(([, s]) => s.last >= daysAgo(FORGET_DAYS)));
   for (const d of deals) seen[d.offer_id] = { first: !before ? null : d.offer_id in seen ? seen[d.offer_id].first : today, last: today };
   seenAll[source.id] = seen;
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(seenAll));
+  writePrivate(file(), JSON.stringify(seenAll));
   // A source that lists from its own cache says when that was read.
   const entry = { checked_at: deals.checked_at ?? new Date().toISOString(), deals: deals.map(({ account, ...d }) => ({ sections: [], ...d, ...saving(d), first_seen: seen[d.offer_id].first })) };
   listed.set(source.id, { at: Date.now(), entry });

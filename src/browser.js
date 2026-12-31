@@ -24,9 +24,13 @@ async function virtualScreen() {
 export async function openPage(url) {
   const { chromium } = await import("playwright");
   const display = await virtualScreen();
+  // The browser runs club pages and their third-party scripts, so it gets none of the server's tokens.
+  const env = Object.fromEntries(["PATH", "HOME", "LANG", "TZ", "DISPLAY", "TMPDIR"].flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
   const browser = await chromium.launch({
     headless: !display,
-    env: display ? { ...process.env, DISPLAY: display } : undefined,
+    env: display ? { ...env, DISPLAY: display } : env,
+    // Chromium's sandbox needs rights a container doesn't give; there the container is the wall.
+    chromiumSandbox: !fs.existsSync("/.dockerenv") && !fs.existsSync("/run/.containerenv"),
     args: ["--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
   });
   try {

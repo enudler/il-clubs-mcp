@@ -2,12 +2,8 @@
 // An empty search lists the whole store.
 import { faceValue } from "../rank.js";
 import { plain } from "./pais.js";
+import { number, UA } from "../util.js";
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
-const number = (text, re) => {
-  const m = text.match(re);
-  return m ? Number(m[1].replace(/,/g, "")) : null;
-};
 
 /** Cards of a search page: "<title> החל מ- ₪185 במקום ₪200" or "ב ₪X במקום ₪Y"; percent-off deals carry no price. */
 export function parseResults(page) {

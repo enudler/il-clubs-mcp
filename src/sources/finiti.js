@@ -1,12 +1,11 @@
 // Finiti's club platform (Pais Plus, שלך): Laravel JSON on the site itself, an XSRF cookie, Google's invisible captcha on sign-in.
 import fs from "node:fs";
-import path from "node:path";
 import { openPage } from "../browser.js";
-import * as paisCatalog from "./pais.js";
 import { cents, daysAgo, israelDate } from "../rank.js";
+import { plain } from "./pais.js";
 import { badAnswer, refused, smsLogin } from "./smsLogin.js";
+import { cookieHeader, dataFile, keepCookies, maskDigits, UA, writePrivate } from "../util.js";
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 // Checkout types the site sends elsewhere: 2 ships to an address, 3 and 5 pick seats or pay in the club's own frame.
 const SITE_ONLY_CHECKOUT = new Set([2, 3, 5]);
 // The platform also answers these when a code is out (102017: sent, 101146: one was sent already).
@@ -24,7 +23,6 @@ const expiry = (date) => {
 const keepSignedIn = () => process.env.CLUBS_KEEP_SIGNED_IN === "1";
 const noDigits = (value) => JSON.stringify(value, (k, v) => (typeof v === "string" ? v.replace(/\d{3,}/g, "…") : typeof v === "number" && v > 99999 ? "…" : v));
 
-const plain = (html) => String(html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 /** Posts from inside the club's page, with a fresh captcha token when `action` is given. */
 async function postInPage(page, apiPath, body, action) {
@@ -60,17 +58,15 @@ async function postInPage(page, apiPath, body, action) {
   }
 }
 
-export function club({ id, name, site: SITE, sendCode, checkCode, search: catalogSearch, deals, catalogStatus, catalogWarning }) {
+export function club({ id, name, site: SITE, sendCode, checkCode }) {
   // Cookies of the signed-in session. With CLUBS_KEEP_SIGNED_IN=1 they are saved and kept alive; otherwise a restart signs out.
   let jar = new Map();
   let session = null;
   let basket = null;
-  const sessionFile = () => path.join(process.env.DATA_DIR || "data", `${id}-session.json`);
+  const sessionFile = () => dataFile(`${id}-session.json`);
   const save = () => {
     if (!keepSignedIn()) return;
-    fs.mkdirSync(path.dirname(sessionFile()), { recursive: true });
-    fs.writeFileSync(sessionFile(), JSON.stringify({ ...session, jar: [...jar] }), { mode: 0o600 });
-    fs.chmodSync(sessionFile(), 0o600);
+    writePrivate(sessionFile(), JSON.stringify({ ...session, jar: [...jar] }));
   };
   // `mode` applies to new files only, so an existing one is narrowed at start, also with keeping signed in turned off.
   try {
@@ -97,13 +93,13 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
     }, KEEP_ALIVE_MS).unref();
   }
 
-  const said = (json) => json?.status_msg || json?.message_text || json?.message || "request refused";
+  const said = (json) => maskDigits(json?.status_msg || json?.message_text || json?.message || "request refused");
   const ok = (json) => {
     if (json?.status_code !== 0) throw refused(`${name}: ${said(json)}`);
     return json;
   };
 
-  async function call(apiPath, body, { timeoutMs = 30_000 } = {}) {
+  async function call(apiPath, body, { timeoutMs = 30_000, charge = false } = {}) {
     if (!jar.has("XSRF-TOKEN")) await prime();
     const res = await fetch(SITE + apiPath, {
       method: "POST",
@@ -115,14 +111,16 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
         "X-XSRF-TOKEN": decodeURIComponent(jar.get("XSRF-TOKEN") ?? ""),
         Origin: SITE,
         Referer: `${SITE}/`,
-        Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+        Cookie: cookieHeader(jar),
       },
       body: JSON.stringify(body ?? {}),
       signal: AbortSignal.timeout(timeoutMs),
       redirect: "manual",
     });
-    keep(res);
+    keepCookies(jar, res);
     const text = await res.text();
+    // Whatever else comes back from a charge, it may have gone through.
+    if (charge && !res.ok) throw new Error(`${name}: no clear answer to the payment (HTTP ${res.status})`);
     // Signed out, the club redirects /member/ calls to its home page. A bot wall's page is not the club ending the session.
     const ended = (res.status >= 300 && res.status < 400) || ((res.status === 401 || res.status === 419) && !/<html/i.test(text));
     if (session && ended) {
@@ -136,18 +134,10 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
     }
   }
 
-  function keep(res) {
-    for (const c of res.headers.getSetCookie()) {
-      const pair = c.split(";")[0];
-      const eq = pair.indexOf("=");
-      if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1));
-    }
-  }
-
   // Signed out, the site still answers search and product pages once it has handed out its XSRF cookie.
   async function prime() {
-    const Cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
-    keep(await fetch(`${SITE}/`, { headers: { "User-Agent": UA, ...(Cookie && { Cookie }) }, signal: AbortSignal.timeout(30_000) }));
+    const Cookie = cookieHeader(jar);
+    keepCookies(jar, await fetch(`${SITE}/`, { headers: { "User-Agent": UA, ...(Cookie && { Cookie }) }, signal: AbortSignal.timeout(30_000) }));
   }
 
   function signOut() {
@@ -168,13 +158,12 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
       // The captcha scores the visit, so the page gets a moment like a person's before asking for the code.
       await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
       await page.waitForTimeout(3000);
-      const { answer, device } = await sendCode(page, memberId);
+      const { answer } = await sendCode(page, memberId);
       if (!CODE_OUT.has(answer?.status_code)) {
-        const why = said(answer).replace(/\d{5,}/g, "…");
         console.error(`login ${id}: sending the code refused: ${noDigits(answer)}`);
-        throw refused(`${name}: ${why}`);
+        throw refused(`${name}: ${said(answer)}`);
       }
-      return { page, device, close: () => browser.close() };
+      return { page, close: () => browser.close() };
     } catch (e) {
       await browser.close();
       throw e;
@@ -186,9 +175,7 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
   const { pendingLogin, login, finishLogin, end } = smsLogin({
     open: requestCode,
     check: async (step, otp) => {
-      // The app deletes window.__PRELOADED_STATE__ once read; its script tag stays in the page.
-      const channel = await step.page.evaluate(() => document.documentElement.innerHTML.match(/"site_channel":"(\w+)"/)?.[1]).catch(() => undefined);
-      const [apiPath, body] = checkCode({ memberId: step.id, otp, device: step.device, channel });
+      const [apiPath, body] = checkCode({ memberId: step.id, otp });
       return ok(await postInPage(step.page, apiPath, body, "login"));
     },
     complete: async (step) => {
@@ -211,14 +198,9 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
 
   function status() {
     return {
-      ready: Boolean(session) || !sendCode,
+      ready: Boolean(session),
       signed_in: Boolean(session),
-      ...(session
-        ? { who: session.who, since: new Date(session.at).toISOString() }
-        : sendCode
-          ? { reason: "not signed in; search still works" }
-          : { note: "public catalog: search here, buy on the site from the offer's url" }),
-      ...(catalogStatus && { catalog: catalogStatus() }),
+      ...(session ? { who: session.who, since: new Date(session.at).toISOString() } : { reason: "not signed in; search still works" }),
     };
   }
 
@@ -245,7 +227,6 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
   }
 
   async function search(need) {
-    if (catalogSearch) return catalogSearch(need);
     const found = ok(await call("/search", { value: need }));
     if (!Array.isArray(found.products)) throw new Error("unexpected answer (site change)");
     return found.products.map((p) => {
@@ -386,18 +367,26 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
     if (!basket || JSON.stringify([basket.key, basket.qty, basket.total]) !== order.cartKey) {
       throw refused(`הבחירה ב${name} השתנתה מאז שנוצר הקישור. לא שולם; צריך לבקש קישור חדש.`);
     }
-    const card = (await savedCards()).find((c) => String(c.id) === cardId);
-    if (!card) throw refused(`הכרטיס שנבחר כבר לא שמור ב${name}. לא שולם; צריך לבקש קישור חדש.`);
+    // Taken before anything is awaited, so a pick made meanwhile can't replace the approved one.
     const picked = basket;
     basket = null;
+    let card;
+    try {
+      card = (await savedCards()).find((c) => String(c.id) === cardId);
+      if (!card) throw refused(`הכרטיס שנבחר כבר לא שמור ב${name}. לא שולם; צריך לבקש קישור חדש.`);
+    } catch (e) {
+      basket ??= picked;
+      throw e;
+    }
     const { summary } = ok(await call("/member/eligibility/check", { products: [picked.line], delivery: null, sale_categories: "-2", only_check_eligibility: "N" }));
     if (!summary?.order_id) throw refused(`${name}: the club made no order. Not paid.`);
     if (Number(summary.total_value) !== order.total) {
       throw refused(`${name} priced the order at ${summary.total_value} ₪, not ${order.total} ₪. Not paid; the unpaid order lapses on the site.`);
     }
-    const result = await call("/member/fop/order/pay", { card_id: card.id, cvv, order_id: summary.order_id, redirect_url: "threeDSecure" }, { timeoutMs: 90_000 });
-    if (result?.status_code === 0) return { note: `הזמנה ${summary.order_id} שולמה. השובר יופיע ב"ההזמנות שלי" באתר ${name}.` };
-    if (result?.status_code === 200) throw refused(`הבנק ביקש אימות נוסף (3-D Secure), שאי אפשר להשלים מכאן. לא שולם; אפשר להשלים את הזמנה ${summary.order_id} באתר.`);
+    const result = await call("/member/fop/order/pay", { card_id: card.id, cvv, order_id: summary.order_id, redirect_url: "threeDSecure" }, { timeoutMs: 90_000, charge: true });
+    if (typeof result?.status_code !== "number") throw new Error(`${name}: no clear answer to the payment`);
+    if (result.status_code === 0) return { note: `הזמנה ${summary.order_id} שולמה. השובר יופיע ב"ההזמנות שלי" באתר ${name}.` };
+    if (result.status_code === 200) throw refused(`הבנק ביקש אימות נוסף (3-D Secure), שאי אפשר להשלים מכאן. לא שולם; אפשר להשלים את הזמנה ${summary.order_id} באתר.`);
     // A plain refusal (a wrong CVV, a declined card) charged nothing, so the pick stays for a new link.
     basket = picked;
     throw refused(`${name}: ${said(result)}`);
@@ -446,27 +435,14 @@ export function club({ id, name, site: SITE, sendCode, checkCode, search: catalo
       const each = codes.length > 1 && codes.length === row.quantity ? { quantity: 1, paid: cents(row.paid / codes.length) } : {};
       for (const c of codes) {
         const balance = c.balance ?? undefined;
-        rows.push({ ...row, ...each, code: c.code, cvv: c.cvv || undefined, valid_until: expiry(c.expire_date), balance, balance_known: balance != null, link: c.code_url || undefined });
+        rows.push({ ...row, ...each, code: c.code, valid_until: expiry(c.expire_date), balance, balance_known: balance != null, link: c.code_url || undefined });
       }
     }
     return rows;
   }
 
-  // A club without a sign-in only searches; buy hands back the product page.
-  if (!sendCode) return { id, name, status, search, addToCart, deals, warning: catalogWarning };
   return { id, name, loginFields, pendingLogin, login, finishLogin, check, logout, status, probe, search, cart, removeFromCart, clearCart, addToCart, preparePayment, pay, vouchers, orders };
 }
-
-export const pais = club({
-  id: "pais",
-  name: "פיס פלוס",
-  site: "https://paisplus.co.il",
-  // No sign-in: Pais refuses every one from an automated browser, so its offers are bought on the site.
-  search: paisCatalog.search,
-  deals: paisCatalog.deals,
-  catalogStatus: paisCatalog.status,
-  catalogWarning: paisCatalog.warning,
-});
 
 export const yours = club({
   id: "yours",

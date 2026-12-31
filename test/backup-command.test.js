@@ -5,10 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
+const readme = fs.readFileSync(new URL("../SECURITY.md", import.meta.url), "utf8");
 const command = readme.split("\n").find((l) => l.startsWith("t=$(mktemp"));
 
-// Runs the README's backup line with a stub in place of docker.
+// Runs SECURITY.md's backup line with a stub in place of docker.
 function backup(t, stub) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "clubs-backup-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

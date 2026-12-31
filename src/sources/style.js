@@ -1,8 +1,8 @@
 // Isracard's, Amex's and the PowerCard club's voucher stores on the STYLE platform: public PHP pages whose cards carry the prices as data- attributes.
 import { inSections } from "../deals.js";
 import { plain } from "./pais.js";
+import { UA } from "../util.js";
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 /** An empty search shows suggestions. */
 export function parseResults(page) {

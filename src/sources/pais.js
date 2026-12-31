@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writePrivate } from "../util.js";
 import { entities, faceValue, israelDate, relevance, shekels } from "../rank.js";
 
 export const id = "pais";
@@ -15,7 +16,7 @@ let refreshing = null;
 let lastAttempt = -Infinity;
 
 export const plain = (html) =>
-  entities(html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")).replace(/\s+/g, " ").trim();
+  entities(String(html ?? "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ")).replace(/\s+/g, " ").trim();
 
 export function parseCards(page) {
   const cards = [];
@@ -122,15 +123,7 @@ function merge(old, fresh, failed, loaded) {
 function save(cache) {
   const file = cacheFile();
   // The pid keeps a command-line refresh off the server's temporary file.
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(cache), { flush: true });
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writePrivate(file, JSON.stringify(cache), `${file}.${process.pid}.tmp`);
 }
 
 function load() {
@@ -163,12 +156,14 @@ export function warning(cache = load()) {
 
 const NOT_READY = "catalog is still downloading, or the last download failed and is retried after an hour";
 
-export function status() {
+function catalogStatus() {
   const cache = load();
   if (!cache) return { ready: false, reason: NOT_READY };
   const old = warning(cache);
   return { ready: true, cache_date: israelDate(new Date(cache.refreshed)), items: cache.items.length, ...(old && { note: old.note }) };
 }
+
+export const status = () => ({ ready: true, signed_in: false, note: "public catalog: search here, buy on the site from the offer's url", catalog: catalogStatus() });
 
 const toOffer = (it) => {
   const pay = shekels(it.price);
@@ -190,6 +185,12 @@ function catalog() {
   refreshIfStale(cache);
   if (!cache) throw new Error(NOT_READY);
   return cache;
+}
+
+/** Pais refuses every sign-in from an automated browser, so its offers are bought on the site. */
+export async function addToCart(offerId) {
+  const product = offerId.split(":")[1];
+  return { added: false, pay_here: `https://paisplus.co.il/product/${product}`, note: `${name} is bought on its own site (pay_here), signed in there.` };
 }
 
 export async function search(need) {

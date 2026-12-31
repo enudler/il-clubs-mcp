@@ -3,10 +3,10 @@
 // counts, HTTP statuses and error names.
 import crypto from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import * as own from "./own.js";
 import { israelDate } from "./rank.js";
 import { dueRows } from "./server.js";
+import { dataFile, writePrivate } from "./util.js";
 
 const DEFAULT_DAYS = [3, 14];
 const DEFAULT_HOUR = 9;
@@ -17,8 +17,7 @@ const RETELL_DAYS = 7;
 const LIST_CHARS = 3800;
 const ITEM_CHARS = 200;
 
-const dir = () => process.env.DATA_DIR || "data";
-const file = () => path.join(dir(), "reminder.json");
+const file = () => dataFile("reminder.json");
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 const hourInIsrael = (date) => Number(date.toLocaleString("en-GB", { timeZone: "Asia/Jerusalem", hour: "2-digit", hourCycle: "h23" }));
 const whole = (text, max) => (/^\d+$/.test(text) && Number(text) <= max ? Number(text) : null);
@@ -74,9 +73,7 @@ function loadState() {
 
 function saveState(state) {
   try {
-    fs.mkdirSync(dir(), { recursive: true });
-    fs.writeFileSync(`${file()}.tmp`, JSON.stringify(state), { mode: 0o600 });
-    fs.renameSync(`${file()}.tmp`, file());
+    writePrivate(file(), JSON.stringify(state));
     return true;
   } catch (e) {
     console.error(`reminder: cannot write reminder.json (${e.code ?? e.name})`);

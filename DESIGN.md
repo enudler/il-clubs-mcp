@@ -28,20 +28,7 @@ An offer may also carry:
 
 ## Tools
 
-- **`find_offers(need, max_pay?, min_match?)`:** asks every source at once, 45 s timeout each, and ranks the offers. A source that is signed out, not configured or failing is listed under `skipped`, never dropped silently. A source whose catalog is more than 3 days old is listed under `warnings` with `catalog_date` and a `note`, also when none of its offers matched. `max_pay` is held against `bonus_pay` when there is one. The answer also has, each only when non-empty:
-  - `best_if_you_qualify`: up to 5 offers whose conditional price beats what everyone pays;
-  - `left_out: {total, by_source}`: offers dropped by the caps of 12 per source and 40 in all;
-  - `source_limits: [{source, limit}]`: sources that stopped at their own limit, also when none of theirs is shown.
-- **`status`:** which sources are signed in, and `login_url`, the sign-in page. A catalog more than 3 days old adds `catalog.note`.
-- **`buy(offer_id, qty)`:** puts the offer in your cart on that club. Where the source can pay, it also returns `pay_link`. If the offer has several variants, it returns them to choose from.
-- **`buy(source)`** with no `offer_id`: a new link for the cart as it stands, after a link expired or a code was refused, so nothing is added twice.
-- **`my_vouchers(source?, status?, since?, until?, expiring_within_days?, brand?)`:** what you bought, with codes, value, balance and expiry, read live from the club.
-- **`deals(source?, section?, days?, only_new?, limit?)`:** each club's deals as it lists them, without a search (see Deals below). Pais's `checked_at` is when its oldest listed prices were read, and more than 3 days after that its entry has `warning` with `catalog_date` and `note`.
-- **`orders(since?, source?)`:** one row per order with what was paid, and totals per club. **`expiring(days)`:** open vouchers, tickets and bookings due soon, without codes.
-- **`add_voucher(issuer, title, value?, balance?, valid_until?, note?)`:** a gift card or voucher the user got elsewhere.
-- **`update_voucher(id, ... | spend)`:** changes a hand-added one; `spend` lowers its balance.
-- **`remove_voucher(id)`:** removes a hand-added one and its code.
-- **`order_status(pay_link | source + order)`:** what became of a pay link (`waiting`, `paying`, `paid`, `not_paid`, `unknown`, `expired`, `emptied`), kept in memory for a day; when paid, the club's new vouchers.
+The list is in the [README](README.md#tools). `add_voucher`, `update_voucher` and `remove_voucher` act only on hand-added vouchers.
 
 ## Vouchers added by hand
 
@@ -78,7 +65,11 @@ A club payment needs one secret from you: בהצדעה's 5-digit quick code, or 
 - Paying is off unless `CLUBS_ALLOW_PAY=1`.
 - Hard caps: `CLUBS_MAX_ORDER_ILS` (default 300) per order and `CLUBS_MAX_DAY_ILS` (default 600) per day. Unset or empty means the default; a value that is not a number of 0 or more (for example `300 ILS` or `Infinity`) refuses every payment and names the setting. The day is the Israeli one. The day total is kept in `spent.json` in the data folder, recorded before the club is called and taken back only on a clear refusal, so a payment with an unknown outcome, or one cut off by a crash, counts toward the day. A damaged or unwritable file refuses payment.
 
-**Outcomes:**
+**Against repeats:** one live link and one charge at a time per club; five refused payments stop a club until the next day (`refused.json`); no CVV is ever returned by a tool.
+
+**Outcomes:** for the charge call only a clear yes is paid and a clear no is not paid. An error status or an unknown shape is unknown.
+
+**Outcome pages:**
 - **Club refusal** (wrong code, blocked code, not the club card): the page says nothing was paid.
 - **Anything else** (timeout, network): it says it's unknown whether it went through, so check `my_vouchers` before trying again. It never retries by itself.
 

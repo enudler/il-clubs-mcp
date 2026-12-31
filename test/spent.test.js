@@ -24,7 +24,8 @@ const fake = {
     return { note: "ok" };
   },
 };
-const server = http.createServer(createWebHandler([fake]));
+// A second club, since one club has only one live link and one charge at a time.
+const server = http.createServer(createWebHandler([fake, { ...fake, id: "other" }]));
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -38,7 +39,7 @@ test.after(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-const link = (total) => new URL(createPayLink({ source: "fake", title: "Fake club", lines: [], total, code: { label: "code", pattern: "\\d{5}" } })).pathname;
+const link = (total, source = "fake") => new URL(createPayLink({ source, title: "Fake club", lines: [], total, code: { label: "code", pattern: "\\d{5}" } })).pathname;
 const post = async (pathname) => {
   const res = await fetch(base + pathname, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "code=12345" });
   return { status: res.status, text: await res.text() };
@@ -112,7 +113,7 @@ test("a second payment while the first is still paying cannot pass the limit wit
   pay = () => new Promise((r) => ((open = r), entered()));
   const first = post(link(400));
   await inside;
-  const second = await post(link(400));
+  const second = await post(link(400, "other"));
   open();
   assert.equal(second.status, 403);
   assert.equal((await first).status, 200);

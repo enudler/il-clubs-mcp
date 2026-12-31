@@ -422,6 +422,22 @@ test("שלך/Pais pay: the order is made only on pay, a changed total or 3-D Sec
   await assert.rejects(yours.pay(order, "321", "3"), /השתנתה/);
   assert.equal(charged().length, 3);
 
+  // A charge the site answers with an error, or in an unknown shape, may have gone through.
+  for (const [status, body] of [[500, { message: "Server Error" }], [419, { message: "expired" }], [200, { message: "?" }]]) {
+    order = await pick();
+    t.mock.method(globalThis, "fetch", async (url) => {
+      const apiPath = new URL(url).pathname;
+      if (apiPath === "/member/fop/order/pay") return new Response(JSON.stringify(body), { status });
+      const answers = {
+        "/member/fop/get": { status_code: 0, payment_methods: [{ id: 3, expire_year: 2099, expire_month: 1 }] },
+        "/member/eligibility/check": { status_code: 0, summary: { order_id: 556, total_value: quote } },
+        "/product/1": { status_code: 0, product: { checkout_type_id: 1, prices: [{ pricelist_price_id: 11, product_stock_id: 7, pricelist_name: "100 ₪", club_price: 45, market_price: 100 }] } },
+      };
+      return new Response(JSON.stringify(answers[apiPath]));
+    });
+    await assert.rejects(yours.pay(order, "123", "3"), (e) => !e.refused && /no clear answer/.test(e.message), `HTTP ${status}`);
+  }
+
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 302, headers: { Location: "https://yours.co.il" } }));
   assert.equal((await yours.probe()).session, "expired", "signed out, the club redirects /member/ calls home");
   assert.equal(yours.status().signed_in, false);

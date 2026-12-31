@@ -6,7 +6,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import * as pais from "../src/sources/pais.js";
-import { pais as source } from "../src/sources/finiti.js";
+const source = { id: "pais", name: "פיס פלוס", ...pais };
 import { createServer, find } from "../src/server.js";
 
 const HOUR = 60 * 60 * 1000;

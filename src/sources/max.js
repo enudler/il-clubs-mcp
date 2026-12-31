@@ -1,5 +1,7 @@
 // Max's benefits search. www.max.co.il sits behind a captcha wall; the catalog API on onlinelcapi answers openly.
 import { faceValue, storeUrl } from "../rank.js";
+import { number } from "../util.js";
+import { plain } from "./pais.js";
 
 export const id = "max";
 export const name = "max";
@@ -7,10 +9,6 @@ export const name = "max";
 const API = "https://onlinelcapi.max.co.il/api/search/search";
 const TAKE = 50;
 const UNEXPECTED = "unexpected answer (site change)";
-const number = (text, re) => {
-  const m = String(text ?? "").match(re);
-  return m ? Number(m[1].replace(/,/g, "")) : null;
-};
 
 /** Prices are only in the subtitle text: "ב-328 ₪ במקום 390 ₪", "1+1 החל מ-50 ₪". */
 export function toOffers(items) {
@@ -22,8 +20,8 @@ export function toOffers(items) {
       return {
         offer_id: `${id}:${i.id}`,
         source: name,
-        title: i.title,
-        details: i.subtitle ?? "",
+        title: plain(i.title),
+        details: plain(i.subtitle),
         pay,
         gets: value && value > pay ? value : null,
         // The url becomes the page the user pays on: never another host.

@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import * as own from "./own.js";
 import { cents, israelDate } from "./rank.js";
-import { readSpent, writeSpent } from "./spent.js";
+import { readRefused, readSpent, writeRefused, writeSpent } from "./spent.js";
+import { readBody } from "./util.js";
 
 // The pages host serves /login (sign in to a club), /pay/<id> (approve one payment) and /vouchers (the codes of hand-added vouchers).
 // It has no login of its own: it must sit behind an access proxy that admits only the owner.
@@ -12,6 +13,11 @@ const pending = new Map();
 const outcomes = new Map();
 // The page a claimed link answers with: a second press or a reload sees how the payment went.
 const results = new Map();
+// Clubs with a charge under way: one at a time, so the same cart can't be paid twice.
+const paying = new Set();
+export const payInProgress = (source) => paying.has(source);
+// Wrong codes allowed per club per day, so a CVV can't be guessed by asking for link after link.
+const MAX_REFUSED = 5;
 
 const env = () => process.env;
 const baseUrl = () => env().CLUBS_PAY_URL?.replace(/\/+$/, "") ?? null;
@@ -33,6 +39,13 @@ function caps() {
 
 /** order: { source, title, lines: [{ item, qty, pay }], total, code: { label, pattern }, ...whatever the source needs to pay } */
 export function createPayLink(order) {
+  if (paying.has(order.source)) throw new Error(`A payment on ${order.title} is still under way. Check it with order_status first.`);
+  // A new link replaces the waiting ones for the same club.
+  for (const [old, entry] of pending) {
+    if (entry.order.source !== order.source) continue;
+    pending.delete(old);
+    settle(old, "replaced", "A newer pay link replaced this one.");
+  }
   const id = crypto.randomBytes(16).toString("base64url");
   pending.set(id, { order, expires: Date.now() + LINK_TTL_MS });
   for (const [old, o] of outcomes) {
@@ -94,18 +107,7 @@ function orderTable(order, removable = false) {
   return `<h1>תשלום ב${esc(order.title)}</h1><table>${rows}<tr class="total"><td>סה"כ לחיוב</td><td>${esc(order.total)} ₪</td></tr></table>`;
 }
 
-function readForm(req) {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.setEncoding("utf8");
-    req.on("data", (c) => {
-      data += c;
-      if (data.length > MAX_FORM) req.destroy(new Error("form too large"));
-    });
-    req.on("end", () => resolve(new URLSearchParams(data)));
-    req.on("error", reject);
-  });
-}
+const readForm = async (req) => new URLSearchParams(await readBody(req, MAX_FORM));
 
 export function capProblem(total, today = israelDate()) {
   const { order, day, bad } = caps();
@@ -146,6 +148,26 @@ function release(day, total) {
     writeSpent(day, cents(Math.max(0, readSpent(day) - total)));
   } catch (e) {
     console.error(`spent.json: ${e.message}`);
+  }
+}
+
+function refusedProblem(source) {
+  try {
+    if ((readRefused(israelDate())[source] ?? 0) < MAX_REFUSED) return null;
+    return `${MAX_REFUSED} תשלומים נדחו היום במועדון הזה, ולכן לא משלמים בו מכאן עד מחר.`;
+  } catch (e) {
+    console.error(`refused.json: ${e.message}`);
+    return "לא ניתן לקרוא את רישום התשלומים שנדחו (refused.json בתיקיית הנתונים), ולכן לא משלמים.";
+  }
+}
+
+function countRefused(source) {
+  try {
+    const day = israelDate();
+    const counts = readRefused(day);
+    writeRefused(day, { ...counts, [source]: (counts[source] ?? 0) + 1 });
+  } catch (e) {
+    console.error(`refused.json: ${e.message}`);
   }
 }
 
@@ -282,12 +304,15 @@ async function showResult(res, id) {
 }
 
 async function payOnce(id, source, order, code, card) {
-  const held = reserve(order.total);
+  const held = paying.has(order.source)
+    ? { problem: "תשלום אחר במועדון הזה עדיין מתבצע. לבדוק אותו לפני שמשלמים שוב." }
+    : refusedProblem(order.source) ? { problem: refusedProblem(order.source) } : reserve(order.total);
   if (held.problem) {
     settle(id, "not_paid", held.problem);
     return [403, `<h1>לא שולם</h1><p>${esc(held.problem)}</p>`];
   }
   settle(id, "paying");
+  paying.add(order.source);
   try {
     const result = await source.pay(order, code, card);
     settle(id, "paid", result.note);
@@ -295,6 +320,7 @@ async function payOnce(id, source, order, code, card) {
   } catch (e) {
     if (e.refused) {
       release(held.day, order.total);
+      countRefused(order.source);
       const said = e.message.replaceAll(code, "…");
       settle(id, "not_paid", said);
       return [402, `<h1>לא שולם</h1><p>${esc(said)}</p>`];
@@ -302,6 +328,8 @@ async function payOnce(id, source, order, code, card) {
     settle(id, "unknown");
     console.error(`pay ${order.source}: ${e.name}`);
     return [500, `<h1>לא ידוע אם שולם</h1><p>לא התקבלה תשובה ברורה מ${esc(order.title)}. לפני שמנסים שוב, לבדוק ב"השוברים שלי" אם ההזמנה נקלטה.</p>`];
+  } finally {
+    paying.delete(order.source);
   }
 }
 
@@ -359,10 +387,13 @@ async function handleVouchers(req, res) {
 }
 
 export function createWebHandler(sources) {
-  const origin = new URL(baseUrl()).origin;
+  const { origin, host } = new URL(baseUrl());
+  // The configured address or this machine's own. A rebound DNS name carries neither.
+  const ours = (asked) => asked === host || /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(asked ?? "");
   return async (req, res) => {
     try {
-      const path = new URL(req.url, "http://x").pathname;
+      if (!ours(req.headers.host)) return void res.writeHead(403).end();
+      const path = req.url.split("?")[0];
       const payId = path.match(/^\/pay\/([\w-]{20,30})$/)?.[1];
       if (path !== "/login" && path !== "/vouchers" && !payId) return void res.writeHead(404).end();
       if (req.method !== "GET" && req.method !== "POST") return void res.writeHead(405, { Allow: "GET, POST" }).end();

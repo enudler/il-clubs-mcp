@@ -11,6 +11,8 @@ services:
     mem_limit: 1g
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     env_file: .env
     environment:
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?set MCP_AUTH_TOKEN (16+ characters) in .env}
